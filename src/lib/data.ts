@@ -9,6 +9,7 @@ export interface User {
   avatar?: string;
   joinDate: Date;
   lastActive: Date;
+  goals?: string[];
 }
 
 export interface CheckIn {
@@ -53,48 +54,23 @@ export interface KnowledgeItem {
   viewCount: number;
 }
 
-// ダミーユーザーデータ
-export const mockUsers: User[] = [
-  {
-    id: '1',
-    name: '田中 太郎',
-    email: 'tanaka@example.com',
-    role: 'プロダクトマネージャー',
-    department: 'プロダクト開発',
-    avatar: '/avatars/01.png',
-    joinDate: new Date('2023-01-15'),
-    lastActive: new Date(),
-  },
-  {
-    id: '2',
-    name: '佐藤 花子',
-    email: 'sato@example.com',
-    role: 'シニアエンジニア',
-    department: 'エンジニアリング',
-    avatar: '/avatars/02.png',
-    joinDate: new Date('2022-08-20'),
-    lastActive: new Date(Date.now() - 2 * 60 * 60 * 1000),
-  },
-  {
-    id: '3',
-    name: '鈴木 一郎',
-    email: 'suzuki@example.com',
-    role: 'デザイナー',
-    department: 'デザイン',
-    avatar: '/avatars/03.png',
-    joinDate: new Date('2023-03-10'),
-    lastActive: new Date(Date.now() - 5 * 60 * 60 * 1000),
-  },
-  {
-    id: '4',
-    name: '高橋 美咲',
-    email: 'takahashi@example.com',
-    role: 'マーケティングマネージャー',
-    department: 'マーケティング',
-    joinDate: new Date('2022-11-05'),
-    lastActive: new Date(Date.now() - 24 * 60 * 60 * 1000),
-  },
-];
+// ユーザープロフィール
+export const currentUser: User = {
+  id: '1',
+  name: '石井 博将',
+  email: 'ishii@example.com',
+  role: '個人ユーザー',
+  department: '個人開発',
+  avatar: '/avatars/01.png',
+  joinDate: new Date('2023-01-15'),
+  lastActive: new Date(),
+  goals: [
+    '個人の成長と目標達成',
+    'より良い人間関係の構築',
+    'キャリアの向上と専門スキルの開発',
+    'ワークライフバランスの改善'
+  ]
+};
 
 // ダミーチェックインデータ
 export const mockCheckIns: CheckIn[] = [
@@ -143,10 +119,10 @@ export const mockCheckIns: CheckIn[] = [
   },
 ];
 
-// ダミーKPIデータ
-export const mockTeamKPIs: TeamKPI[] = [
+// 個人メトリクス
+export const personalKPIs: TeamKPI[] = [
   {
-    metric: 'コミットメント完了率',
+    metric: '目標達成率',
     current: 87,
     target: 85,
     trend: 'up',
@@ -154,7 +130,7 @@ export const mockTeamKPIs: TeamKPI[] = [
     description: '先週比で12%向上',
   },
   {
-    metric: 'チーム平均満足度',
+    metric: '満足度',
     current: 4.2,
     target: 4.0,
     trend: 'up',
@@ -162,12 +138,12 @@ export const mockTeamKPIs: TeamKPI[] = [
     description: '5点満点中4.2点',
   },
   {
-    metric: 'アクティブユーザー',
-    current: 156,
-    target: 160,
-    trend: 'down',
-    changePercent: -3.1,
-    description: '今週は少し減少',
+    metric: '生産性スコア',
+    current: 8.1,
+    target: 8.0,
+    trend: 'up',
+    changePercent: 5.2,
+    description: '10点満点中8.1点',
   },
   {
     metric: 'AI提案採用率',
@@ -186,7 +162,7 @@ export const mockKnowledgeItems: KnowledgeItem[] = [
     title: 'プロジェクト管理のベストプラクティス',
     content: 'プロジェクトを成功に導くための基本的なガイドラインと実践的な手法について説明します...',
     tags: ['プロジェクト管理', 'ベストプラクティス', 'チーム', '効率化'],
-    author: '田中 太郎',
+    author: '石井 博将',
     createdAt: new Date('2024-01-15'),
     updatedAt: new Date('2024-01-20'),
     category: 'guide',
@@ -198,7 +174,7 @@ export const mockKnowledgeItems: KnowledgeItem[] = [
     title: 'コードレビューのチェックリスト',
     content: '品質の高いコードレビューを行うためのチェックポイントをまとめました...',
     tags: ['コードレビュー', '品質管理', 'エンジニアリング'],
-    author: '佐藤 花子',
+    author: '石井 博将',
     createdAt: new Date('2024-01-10'),
     updatedAt: new Date('2024-01-18'),
     category: 'template',
@@ -210,7 +186,7 @@ export const mockKnowledgeItems: KnowledgeItem[] = [
     title: 'デザインシステムの構築手順',
     content: '一貫性のあるデザインシステムを構築するための段階的なアプローチについて...',
     tags: ['デザイン', 'デザインシステム', 'UI/UX', 'ブランディング'],
-    author: '鈴木 一郎',
+    author: '石井 博将',
     createdAt: new Date('2024-01-08'),
     updatedAt: new Date('2024-01-15'),
     category: 'document',

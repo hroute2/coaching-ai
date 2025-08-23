@@ -3,36 +3,88 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { 
-  MessageSquare,
   Send,
   Bot,
   User,
-  Lightbulb,
-  Target,
-  Star,
-  Clock,
-  MoreVertical,
-  Plus,
-  FileText,
-  Bookmark,
-  Share2,
-  Copy,
   RefreshCw
 } from 'lucide-react';
-import { mockChatThreads, mockChatMessages, mockCoachingSuggestions } from '@/lib/coach';
+import { sendChatMessage, detectBeliefs, type ChatMessage as APIChatMessage, type BeliefDetectionResult } from '@/lib/api-client';
+import { getBeliefAnalysisResults, getBeliefEntries, loadBeliefAnalysisFromStorage, loadBeliefEntriesFromStorage } from '@/lib/belief';
+import { currentUser, mockCheckIns, type CheckIn } from '@/lib/data';
+
+interface Message {
+  id: string;
+  content: string;
+  sender: 'user' | 'ai';
+  timestamp: Date;
+  detectedBeliefs?: BeliefDetectionResult;
+}
 
 export default function CoachChatPage() {
-  const [activeThreadId, setActiveThreadId] = useState(mockChatThreads[0]?.id || '1');
   const [message, setMessage] = useState('');
-  const [messages, setMessages] = useState(mockChatMessages);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [isTyping, setIsTyping] = useState(false);
+  const [isAiEnabled, setIsAiEnabled] = useState(true);
+  const [conversationHistory, setConversationHistory] = useState<APIChatMessage[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // ユーザーの包括的なコンテキストを構築する関数
+  const buildUserContext = () => {
+    // データを最新状態に更新
+    loadBeliefAnalysisFromStorage();
+    loadBeliefEntriesFromStorage();
+    
+    // 信念分析結果を取得
+    const beliefAnalyses = getBeliefAnalysisResults();
+    const beliefEntries = getBeliefEntries();
+    
+    // 最近のチェックイン（最新5件）
+    const recentCheckIns = mockCheckIns.slice(0, 5).map(checkin => ({
+      date: checkin.date.toLocaleDateString('ja-JP'),
+      productivity: checkin.metrics.productivity,
+      satisfaction: checkin.metrics.satisfaction,
+      energy: checkin.metrics.energy,
+      stress: checkin.metrics.stress,
+      completedGoals: checkin.goals.completed.length,
+      blockers: checkin.goals.blockers.join(', '),
+      notes: checkin.notes.slice(0, 100) // 100文字まで
+    }));
+    
+    // 最近の信念分析結果（最新3件）
+    const recentAnalyses = beliefAnalyses.slice(0, 3).map(analysis => ({
+      timestamp: analysis.timestamp,
+      score: analysis.overallAssessment?.score,
+      empoweringBeliefs: (analysis.identifiedBeliefs || []).filter(b => b.category === 'empowering').length,
+      limitingBeliefs: (analysis.identifiedBeliefs || []).filter(b => b.category === 'limiting').length,
+      keyBeliefs: (analysis.identifiedBeliefs || []).slice(0, 3).map(b => `${b.belief} (${b.category})`)
+    }));
+    
+    // 最近の信念エントリー（最新5件）
+    const recentEntries = beliefEntries.slice(0, 5).map(entry => ({
+      title: entry.title,
+      beforeBelief: entry.beforeBelief,
+      afterBelief: entry.afterBelief,
+      emotionalImpact: entry.emotionalImpact,
+      practiceFrequency: entry.practiceFrequency,
+      tags: entry.tags
+    }));
+    
+    return {
+      name: currentUser.name,
+      goals: currentUser.goals || [],
+      challenges: [],
+      recentCheckIns: recentCheckIns,
+      recentBeliefAnalyses: recentAnalyses,
+      recentBeliefEntries: recentEntries,
+      totalBeliefAnalyses: beliefAnalyses.length,
+      totalBeliefEntries: beliefEntries.length
+    };
+  };
 
   // Handle prefilled content from URL parameters
   useEffect(() => {
@@ -73,6 +125,9 @@ export default function CoachChatPage() {
           }
           
           contextualMessage += `\n\nこの信念について、どう思いますか？改善点や気づきがあれば教えてください。`;
+        } else if (context === 'belief_coaching') {
+          const beliefData = JSON.parse(decodeURIComponent(prefill));
+          contextualMessage = `信念分析から相談です。以下の信念について改善したいと考えています。\n\n【特定された信念】\n"${beliefData.belief}"\n\n【カテゴリー】\n${beliefData.category === 'empowering' ? '効果的な信念' : beliefData.category === 'limiting' ? '制限的な信念' : '中立的な信念'}\n\n【影響度】\n${beliefData.impact === 'high' ? '高' : beliefData.impact === 'medium' ? '中' : '低'}影響\n\n【説明】\n${beliefData.description}\n\n${beliefData.rootCause ? `【根本原因】\n${beliefData.rootCause}\n\n` : ''}この信念について、どのように改善していけば良いでしょうか？具体的なアドバイスやアクションステップを教えてください。`;
         } else if (context === 'checkin') {
           contextualMessage = `チェックインから相談です。\n\n${decodeURIComponent(prefill)}`;
         }
@@ -81,9 +136,6 @@ export default function CoachChatPage() {
       }
     }
   }, []);
-
-  const activeThread = mockChatThreads.find(t => t.id === activeThreadId);
-  const threadMessages = messages.filter(m => m.threadId === activeThreadId);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -96,181 +148,104 @@ export default function CoachChatPage() {
   const handleSendMessage = async () => {
     if (!message.trim()) return;
 
-    const newMessage = {
-      id: Date.now().toString(),
-      threadId: activeThreadId,
-      sender: 'user' as const,
-      content: message,
-      timestamp: new Date(),
-      type: 'text' as const
-    };
-
-    setMessages(prev => [...prev, newMessage]);
+    const userMessage = message.trim();
     setMessage('');
     setIsTyping(true);
 
-    // Simulate AI response
-    setTimeout(() => {
-      const aiResponse = {
-        id: (Date.now() + 1).toString(),
-        threadId: activeThreadId,
-        sender: 'ai' as const,
-        content: generateAIResponse(message),
-        timestamp: new Date(),
-        type: 'text' as const,
-        metadata: {
-          suggestedActions: ['具体的なアクションを決める', 'より深く掘り下げる', '他の視点を検討する']
-        }
-      };
-      setMessages(prev => [...prev, aiResponse]);
-      setIsTyping(false);
-    }, 1500);
-  };
+    // Add user message
+    const newUserMessage: Message = {
+      id: Date.now().toString(),
+      content: userMessage,
+      sender: 'user',
+      timestamp: new Date()
+    };
+    setMessages(prev => [...prev, newUserMessage]);
 
-  const generateAIResponse = (userMessage: string): string => {
-    const responses = [
-      `興味深い視点ですね。「${userMessage.slice(0, 20)}...」について、もう少し具体的に教えていただけますか？特に、その背景にある感情や動機について知りたいです。`,
-      `なるほど。その状況での「どのように」という視点で考えてみましょう。どのような小さな一歩から始められそうでしょうか？`,
-      `とても重要な気づきですね。過去に似たような経験はありますか？その時はどのように対処されましたか？`,
-      `この課題を解決するために、誰に相談したり、どのようなリソースを活用できそうでしょうか？`,
-      `素晴らしい洞察です。この気づきを今後どのように活かしていけそうでしょうか？`
+    // Update conversation history for API
+    const newConversationHistory: APIChatMessage[] = [
+      ...conversationHistory,
+      { role: 'user', content: userMessage }
     ];
-    return responses[Math.floor(Math.random() * responses.length)];
-  };
 
-  const getPersonalityColor = (personality: string) => {
-    switch (personality) {
-      case 'factual': return 'text-blue-600';
-      case 'empathetic': return 'text-green-600';
-      case 'challenging': return 'text-orange-600';
-      case 'collaborative': return 'text-purple-600';
-      default: return 'text-gray-600';
-    }
-  };
+    try {
+      if (isAiEnabled) {
+        // Call real ChatGPT API with comprehensive user context
+        const userContext = buildUserContext();
+        const response = await sendChatMessage(userMessage, {
+          conversationHistory: newConversationHistory,
+          type: 'coaching',
+          userProfile: userContext
+        });
 
-  const getPersonalityText = (personality: string) => {
-    switch (personality) {
-      case 'factual': return '事実重視';
-      case 'empathetic': return '共感的';
-      case 'challenging': return 'チャレンジング';
-      case 'collaborative': return '協調的';
-      default: return 'デフォルト';
+        const aiMessage: Message = {
+          id: (Date.now() + 1).toString(),
+          content: response.message,
+          sender: 'ai',
+          timestamp: new Date()
+        };
+        setMessages(prev => [...prev, aiMessage]);
+
+        // Update conversation history
+        setConversationHistory([
+          ...newConversationHistory,
+          { role: 'assistant', content: response.message }
+        ]);
+      }
+    } catch (error) {
+      console.error('AI response error:', error);
+      const errorResponse: Message = {
+        id: (Date.now() + 1).toString(),
+        content: '申し訳ございません。AI応答の取得中にエラーが発生しました。もう一度お試しください。',
+        sender: 'ai',
+        timestamp: new Date()
+      };
+      setMessages(prev => [...prev, errorResponse]);
+    } finally {
+      setIsTyping(false);
     }
   };
 
   return (
-    <div className="h-[calc(100vh-8rem)] flex gap-6">
-      {/* Sidebar - Thread List */}
+    <div className="h-[calc(100vh-8rem)] flex justify-center">
       <motion.div
-        initial={{ opacity: 0, x: -20 }}
-        animate={{ opacity: 1, x: 0 }}
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5 }}
-        className="w-80 flex flex-col"
+        className="w-full max-w-4xl flex flex-col"
       >
         <Card className="flex-1">
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle className="flex items-center gap-2">
-                <MessageSquare className="h-5 w-5" />
-                チャット履歴
+                <Bot className="h-5 w-5" />
+                AIコーチング
               </CardTitle>
-              <Button size="sm" variant="outline">
-                <Plus className="h-4 w-4" />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setMessages([]);
+                  setConversationHistory([]);
+                }}
+              >
+                <RefreshCw className="h-4 w-4" />
+                リセット
               </Button>
             </div>
           </CardHeader>
+          
           <CardContent className="p-0">
             <ScrollArea className="h-[calc(100vh-16rem)]">
-              <div className="space-y-2 p-4">
-                {mockChatThreads.map((thread) => (
-                  <div
-                    key={thread.id}
-                    className={`p-3 rounded-lg cursor-pointer transition-colors ${
-                      thread.id === activeThreadId
-                        ? 'bg-primary/10 border border-primary/20'
-                        : 'hover:bg-muted/50'
-                    }`}
-                    onClick={() => setActiveThreadId(thread.id)}
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between">
-                        <h4 className="font-medium text-sm line-clamp-2">
-                          {thread.title}
-                        </h4>
-                        <Badge
-                          variant={thread.status === 'active' ? 'default' : 'secondary'}
-                          className="text-xs"
-                        >
-                          {thread.status === 'active' ? 'アクティブ' : 
-                           thread.status === 'resolved' ? '解決済み' : 
-                           thread.status === 'paused' ? '休止中' : 'アーカイブ'}
-                        </Badge>
-                      </div>
-                      <div className="flex items-center justify-between text-xs text-muted-foreground">
-                        <span className="flex items-center gap-1">
-                          <MessageSquare className="h-3 w-3" />
-                          {thread.messageCount}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          {thread.lastMessageAt.toLocaleDateString('ja-JP')}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <Badge variant="outline" className={`text-xs ${getPersonalityColor(thread.aiPersonality)}`}>
-                          {getPersonalityText(thread.aiPersonality)}
-                        </Badge>
-                        <Badge variant="outline" className="text-xs">
-                          {thread.priority === 'high' ? '高' : 
-                           thread.priority === 'medium' ? '中' : 
-                           thread.priority === 'low' ? '低' : '緊急'}
-                        </Badge>
-                      </div>
-                    </div>
+              <div className="space-y-4 p-4">
+                {messages.length === 0 && (
+                  <div className="text-center text-muted-foreground py-8">
+                    <Bot className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                    <p>AIコーチにご相談ください。</p>
+                    <p className="text-sm">どんなことでもお話しください。</p>
                   </div>
-                ))}
-              </div>
-            </ScrollArea>
-          </CardContent>
-        </Card>
-      </motion.div>
-
-      {/* Main Chat Area */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.1 }}
-        className="flex-1 flex flex-col"
-      >
-        <Card className="flex-1 flex flex-col">
-          {/* Chat Header */}
-          <CardHeader className="border-b">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <Bot className="h-5 w-5 text-primary" />
-                  {activeThread?.title || 'AIコーチング'}
-                </CardTitle>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {activeThread?.description || 'あなたの成長をサポートします'}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge variant="outline" className={getPersonalityColor(activeThread?.aiPersonality || 'collaborative')}>
-                  {getPersonalityText(activeThread?.aiPersonality || 'collaborative')}
-                </Badge>
-                <Button variant="ghost" size="sm">
-                  <MoreVertical className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          </CardHeader>
-
-          {/* Messages */}
-          <CardContent className="flex-1 p-0">
-            <ScrollArea className="h-[calc(100vh-20rem)]">
-              <div className="p-4 space-y-4">
-                {threadMessages.map((msg) => (
+                )}
+                
+                {messages.map((msg) => (
                   <motion.div
                     key={msg.id}
                     initial={{ opacity: 0, y: 10 }}
@@ -301,52 +276,30 @@ export default function CoachChatPage() {
                       </div>
                       <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
                         <span>{msg.timestamp.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}</span>
-                        {msg.sender === 'ai' && (
-                          <>
-                            <Button variant="ghost" size="sm" className="h-6 w-6 p-0">
-                              <Copy className="h-3 w-3" />
-                            </Button>
-                            <Button variant="ghost" size="sm" className="h-6 w-6 p-0">
-                              <Bookmark className="h-3 w-3" />
-                            </Button>
-                          </>
-                        )}
                       </div>
-                      {msg.metadata?.suggestedActions && (
-                        <div className="mt-2 space-y-1">
-                          <p className="text-xs text-muted-foreground">提案されたアクション:</p>
-                          {msg.metadata.suggestedActions.map((action, index) => (
-                            <Button
-                              key={index}
-                              variant="outline"
-                              size="sm"
-                              className="text-xs h-6 mr-1 mb-1"
-                            >
-                              {action}
-                            </Button>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   </motion.div>
                 ))}
 
-                {/* Typing Indicator */}
                 {isTyping && (
-                  <div className="flex items-start gap-3">
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="flex items-start gap-3"
+                  >
                     <Avatar className="w-8 h-8">
                       <AvatarFallback>
                         <Bot className="h-4 w-4" />
                       </AvatarFallback>
                     </Avatar>
-                    <div className="bg-muted p-3 rounded-lg mr-12">
+                    <div className="bg-muted p-3 rounded-lg max-w-md">
                       <div className="flex space-x-1">
                         <div className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" />
                         <div className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: '0.1s' }} />
                         <div className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
                       </div>
                     </div>
-                  </div>
+                  </motion.div>
                 )}
                 <div ref={messagesEndRef} />
               </div>
@@ -354,118 +307,30 @@ export default function CoachChatPage() {
           </CardContent>
 
           {/* Message Input */}
-          <div className="border-t p-4">
-            <div className="flex items-center gap-2">
+          <div className="p-4 border-t">
+            <div className="flex gap-2">
               <Input
-                placeholder="メッセージを入力してください..."
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
+                placeholder="メッセージを入力..."
                 className="flex-1"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSendMessage();
+                  }
+                }}
+                disabled={isTyping}
               />
-              <Button 
-                onClick={handleSendMessage} 
+              <Button
+                onClick={handleSendMessage}
                 disabled={!message.trim() || isTyping}
+                size="sm"
               >
                 <Send className="h-4 w-4" />
               </Button>
             </div>
           </div>
-        </Card>
-      </motion.div>
-
-      {/* Right Sidebar - Suggestions */}
-      <motion.div
-        initial={{ opacity: 0, x: 20 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ duration: 0.5, delay: 0.2 }}
-        className="w-80 space-y-6"
-      >
-        {/* AI Suggestions */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <Lightbulb className="h-4 w-4" />
-              AI提案
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {mockCoachingSuggestions.map((suggestion) => (
-              <div
-                key={suggestion.id}
-                className="p-3 rounded-lg border bg-muted/20 hover:bg-muted/40 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <Badge variant="outline" className="text-xs">
-                    {suggestion.type === 'how_question' ? 'HOW質問' :
-                     suggestion.type === 'related_knowledge' ? '関連知識' :
-                     suggestion.type === 'next_action' ? '次のアクション' : '要約'}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">
-                    優先度: {suggestion.priority}
-                  </span>
-                </div>
-                <h4 className="font-medium text-sm mb-1">{suggestion.title}</h4>
-                <p className="text-xs text-muted-foreground">{suggestion.content}</p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-
-        {/* Quick Actions */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">クイックアクション</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Button variant="outline" className="w-full justify-start">
-              <Target className="mr-2 h-4 w-4" />
-              目標を設定
-            </Button>
-            <Button variant="outline" className="w-full justify-start">
-              <FileText className="mr-2 h-4 w-4" />
-              要約を生成
-            </Button>
-            <Button variant="outline" className="w-full justify-start">
-              <Share2 className="mr-2 h-4 w-4" />
-              チャットを共有
-            </Button>
-            <Button variant="outline" className="w-full justify-start">
-              <RefreshCw className="mr-2 h-4 w-4" />
-              新しいトピック
-            </Button>
-          </CardContent>
-        </Card>
-
-        {/* Thread Stats */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">セッション情報</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex justify-between text-sm">
-              <span>メッセージ数</span>
-              <span className="font-medium">{threadMessages.length}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span>開始日時</span>
-              <span className="font-medium">
-                {activeThread?.createdAt.toLocaleDateString('ja-JP')}
-              </span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span>最終更新</span>
-              <span className="font-medium">
-                {activeThread?.lastMessageAt.toLocaleDateString('ja-JP')}
-              </span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span>ステータス</span>
-              <Badge variant={activeThread?.status === 'active' ? 'default' : 'secondary'} className="text-xs">
-                {activeThread?.status === 'active' ? 'アクティブ' : '完了'}
-              </Badge>
-            </div>
-          </CardContent>
         </Card>
       </motion.div>
     </div>

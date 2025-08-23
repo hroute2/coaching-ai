@@ -22,7 +22,7 @@ const mockNotifications: Notification[] = [
   {
     id: '1',
     title: '新しいチェックインが完了しました',
-    message: '田中さんが今日のチェックインを投稿しました。',
+    message: '石井さんが今日のチェックインを投稿しました。',
     type: 'success',
     timestamp: new Date(Date.now() - 5 * 60 * 1000),
     read: false,

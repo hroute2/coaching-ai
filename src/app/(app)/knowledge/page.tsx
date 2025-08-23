@@ -29,7 +29,7 @@ import {
   Share2,
   Bookmark
 } from 'lucide-react';
-import { mockKnowledgeItems, mockUsers } from '@/lib/data';
+import { mockKnowledgeItems, currentUser } from '@/lib/data';
 
 export default function KnowledgePage() {
   const [searchQuery, setSearchQuery] = useState('');

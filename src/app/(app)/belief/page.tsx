@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -13,9 +13,7 @@ import { LineChart } from '@/components/charts/line-chart';
 import { 
   Brain,
   TrendingUp,
-  Calendar,
   Target,
-  BookOpen,
   Lightbulb,
   ArrowRight,
   Plus,
@@ -26,43 +24,244 @@ import {
   Award,
   Zap,
   MessageSquare,
-  FileText,
   BarChart3,
-  Heart
+  Heart,
+  CheckCircle,
+  Shield,
+  AlertTriangle,
+  Trash2,
+  Bot
 } from 'lucide-react';
 import { 
-  mockBeliefEntries, 
   mockBeliefDiagnosis, 
   mockBeliefTrends, 
   generateBeliefProgressData,
-  mockInspirationContent
+  getLatestBeliefAnalysis,
+  getBeliefAnalysisResults,
+  loadBeliefAnalysisFromStorage,
+  deleteBelief,
+  calculateBeliefStatistics,
+  prepareBeliefForCoaching,
+  generateRealBeliefProgressData,
+  generateRealWeeklyPositivityData,
+  generateRealWeeklyEntriesData,
+  generateRealBeliefTrends,
+  getBeliefEntries
 } from '@/lib/belief';
+import { generatePersonalInsights, type PersonalInsight } from '@/lib/api-client';
+import { currentUser } from '@/lib/data';
 
 export default function BeliefHomePage() {
   const [activeTab, setActiveTab] = useState('overview');
+  const [personalInsights, setPersonalInsights] = useState<PersonalInsight[]>([]);
+  const [isLoadingInsights, setIsLoadingInsights] = useState(false);
+  const [latestAnalysis, setLatestAnalysis] = useState<any>(null);
+  const [allAnalyses, setAllAnalyses] = useState<any[]>([]);
+  const [beliefStats, setBeliefStats] = useState({ empowering: 0, limiting: 0, neutral: 0, total: 0 });
+  const isLoadingRef = useRef(false);
 
-  // Get latest data
-  const latestDiagnosis = mockBeliefDiagnosis;
-  const recentEntries = mockBeliefEntries.slice(0, 3);
-  const currentTrends = mockBeliefTrends.slice(0, 2);
-  const progressData = generateBeliefProgressData(8);
+  // コンポーネント初期化時とページに戻ってきた時にデータを読み込み
+  useEffect(() => {
+    const loadLatestData = () => {
+      if (isLoadingRef.current) return; // 重複実行を防止
+      isLoadingRef.current = true;
+      
+      try {
+        loadBeliefAnalysisFromStorage();
+        const latest = getLatestBeliefAnalysis();
+        const all = getBeliefAnalysisResults();
+        console.log('Dashboard: Loading latest analysis:', latest);
+        console.log('Dashboard: All analyses:', all);
+        
+        // データが変更された場合のみ更新
+        if (JSON.stringify(latest) !== JSON.stringify(latestAnalysis)) {
+          setLatestAnalysis(latest);
+        }
+        if (JSON.stringify(all) !== JSON.stringify(allAnalyses)) {
+          setAllAnalyses(all);
+          // 統計も更新
+          const stats = calculateBeliefStatistics();
+          setBeliefStats(stats);
+        }
+      } finally {
+        isLoadingRef.current = false;
+      }
+    };
+    
+    loadLatestData();
+    
+    // ページが表示されるたびにデータを更新
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        console.log('Dashboard: Page became visible, reloading data');
+        setTimeout(loadLatestData, 100); // 少し遅延して実行
+      }
+    };
+    
+    // ページフォーカス時にもデータを更新
+    const handleFocus = () => {
+      console.log('Dashboard: Page focused, reloading data');
+      setTimeout(loadLatestData, 100); // 少し遅延して実行
+    };
+    
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
+    
+    // 定期的なデータ更新 (5秒おき)
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        loadLatestData();
+      }
+    }, 5000);
+    
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
+      clearInterval(interval);
+    };
+  }, [latestAnalysis]);
+  
+  // activeTabが変更された時にも最新データを取得
+  useEffect(() => {
+    console.log('Dashboard: Tab changed to:', activeTab);
+    const loadData = () => {
+      loadBeliefAnalysisFromStorage();
+      const latest = getLatestBeliefAnalysis();
+      const all = getBeliefAnalysisResults();
+      console.log('Dashboard: Latest analysis after tab change:', latest);
+      console.log('Dashboard: All analyses after tab change:', all);
+      setLatestAnalysis(latest);
+      setAllAnalyses(all);
+    };
+    
+    // タブ切り替え時は即座に更新
+    setTimeout(loadData, 50);
+  }, [activeTab]);
 
-  // Calculate stats
-  const beliefStats = {
-    totalEntries: mockBeliefEntries.length,
-    weekStreak: 12,
-    averageClarity: 7.8,
-    growth: '+15%',
-    completedActions: 28,
-    activeBeliefs: mockBeliefEntries.length
+  // Get real data
+  const realTrends = generateRealBeliefTrends();
+  const progressData = generateRealBeliefProgressData(8);
+  const weeklyPositivityData = generateRealWeeklyPositivityData(12);
+  const weeklyEntriesData = generateRealWeeklyEntriesData(12);
+  
+  // Calculate real statistics
+  const totalAnalyses = allAnalyses.length;
+  const totalEntries = getBeliefEntries().length;
+  const totalActivities = totalAnalyses + totalEntries;
+
+
+  // インサイト生成のための関数
+  const generateInsights = async () => {
+    if (isLoadingInsights) return;
+    
+    setIsLoadingInsights(true);
+    try {
+      // ユーザーの目標を取得（設定から）
+      const userGoals = currentUser.goals || ['個人の成長と目標達成', 'より良い人間関係の構築'];
+      
+      // 現在の信念を取得
+      const currentBeliefs = (latestAnalysis?.identifiedBeliefs || []).slice(0, 5).map((belief: any) => ({
+        belief: belief.belief,
+        category: belief.category || '一般',
+        impact: belief.impact === 'high' ? 8 : belief.impact === 'medium' ? 5 : 3
+      }));
+
+      const result = await generatePersonalInsights(userGoals, currentBeliefs, {
+        focusArea: 'belief-improvement',
+        timeframe: 'medium'
+      });
+
+      setPersonalInsights(result.insights);
+    } catch (error) {
+      console.error('インサイト生成エラー:', error);
+      // エラー時はフォールバック表示
+      setPersonalInsights([
+        {
+          id: 'fallback',
+          title: '信念の見直し',
+          description: 'あなたの信念エントリーを定期的に見直し、成長に向けた改善点を見つけましょう。',
+          category: 'belief-improvement',
+          priority: 'medium',
+          actionable: true
+        }
+      ]);
+    } finally {
+      setIsLoadingInsights(false);
+    }
   };
 
-  const recentActivities = [
-    { type: 'entry', title: '新しい信念を追加', time: '2時間前', icon: Plus },
-    { type: 'analysis', title: '週次分析完了', time: '1日前', icon: BarChart3 },
-    { type: 'reflection', title: '深い振り返りを実施', time: '2日前', icon: Lightbulb },
-    { type: 'action', title: 'アクションプランを更新', time: '3日前', icon: Target }
-  ];
+  // インサイトタブがアクティブになったときに生成
+  useEffect(() => {
+    if (activeTab === 'insights' && personalInsights.length === 0) {
+      generateInsights();
+    }
+  }, [activeTab]);
+
+  const getCategoryIcon = (category: string) => {
+    switch (category) {
+      case 'goal-alignment': return Target;
+      case 'belief-improvement': return Lightbulb;
+      case 'action-recommendation': return ArrowRight;
+      case 'mindset-shift': return Brain;
+      default: return Lightbulb;
+    }
+  };
+
+  const getPriorityColor = (priority: string) => {
+    switch (priority) {
+      case 'high': return 'border-l-red-500 bg-white';
+      case 'medium': return 'border-l-orange-500 bg-white';
+      case 'low': return 'border-l-blue-500 bg-white';
+      default: return 'border-l-gray-500 bg-white';
+    }
+  };
+
+  const getBeliefCategoryColor = (category: string) => {
+    switch (category) {
+      case 'empowering': return 'bg-green-100 text-green-800 border-green-200';
+      case 'limiting': return 'bg-red-100 text-red-800 border-red-200';
+      case 'neutral': return 'bg-blue-100 text-blue-800 border-blue-200';
+      default: return 'bg-gray-100 text-gray-800 border-gray-200';
+    }
+  };
+
+  const getBeliefCategoryIcon = (category: string) => {
+    switch (category) {
+      case 'empowering': return Shield;
+      case 'limiting': return AlertTriangle;
+      case 'neutral': return Target;
+      default: return Brain;
+    }
+  };
+
+  // 信念を削除する関数
+  const handleDeleteBelief = async (analysisTimestamp: string, beliefIndex: number) => {
+    if (confirm('この信念を削除しますか？')) {
+      try {
+        deleteBelief(analysisTimestamp, beliefIndex);
+        // データを再読み込み
+        const latest = getLatestBeliefAnalysis();
+        const all = getBeliefAnalysisResults();
+        setLatestAnalysis(latest);
+        setAllAnalyses(all);
+        const stats = calculateBeliefStatistics();
+        setBeliefStats(stats);
+      } catch (error) {
+        console.error('信念の削除に失敗しました:', error);
+        alert('削除に失敗しました');
+      }
+    }
+  };
+
+  // AIコーチングにジャンプする関数
+  const handleCoachBelief = (belief: any) => {
+    const coachingData = prepareBeliefForCoaching(belief);
+    const queryParams = new URLSearchParams({
+      prefill: JSON.stringify(coachingData),
+      context: 'belief_coaching'
+    }).toString();
+    window.location.href = `/coach?${queryParams}`;
+  };
 
   return (
     <div className="space-y-8">
@@ -83,27 +282,22 @@ export default function BeliefHomePage() {
           </p>
         </div>
         <div className="flex items-center space-x-4">
-          <Button variant="outline" asChild>
+          <Badge variant="secondary" className="px-3 py-1">
+            AI分析システム
+          </Badge>
+          <Button asChild>
             <a href="/belief/diagnosis">
               <Brain className="h-4 w-4 mr-2" />
-              診断を受ける
-            </a>
-          </Button>
-          <Button asChild>
-            <a href="/belief/journal">
-              <Plus className="h-4 w-4 mr-2" />
-              新しいエントリー
+              新しい分析を実行
             </a>
           </Button>
         </div>
       </motion.div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="grid w-full grid-cols-4">
-          <TabsTrigger value="overview">概要</TabsTrigger>
-          <TabsTrigger value="progress">進捗</TabsTrigger>
-          <TabsTrigger value="insights">インサイト</TabsTrigger>
-          <TabsTrigger value="resources">リソース</TabsTrigger>
+        <TabsList className="grid w-full grid-cols-2">
+          <TabsTrigger value="overview">信念管理</TabsTrigger>
+          <TabsTrigger value="insights">AI提案</TabsTrigger>
         </TabsList>
 
         {/* Overview Tab */}
@@ -111,55 +305,6 @@ export default function BeliefHomePage() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Main Content */}
             <div className="lg:col-span-2 space-y-6">
-              {/* Stats Cards */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 0.1 }}
-              >
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {[
-                    { 
-                      label: '信念エントリー', 
-                      value: beliefStats.totalEntries, 
-                      icon: '📝', 
-                      color: 'text-blue-600',
-                      trend: '+3 今週'
-                    },
-                    { 
-                      label: '平均明確度', 
-                      value: beliefStats.averageClarity.toFixed(1), 
-                      icon: '🔍', 
-                      color: 'text-green-600',
-                      trend: beliefStats.growth
-                    },
-                    { 
-                      label: '継続日数', 
-                      value: beliefStats.weekStreak, 
-                      icon: '🔥', 
-                      color: 'text-orange-600',
-                      trend: '新記録！'
-                    }
-                  ].map((stat, index) => (
-                    <Card key={index} className="hover:shadow-lg transition-all duration-200">
-                      <CardContent className="p-6">
-                        <div className="flex items-center justify-between mb-4">
-                          <div className="text-2xl">{stat.icon}</div>
-                          <Badge variant="secondary" className="text-xs">
-                            {stat.trend}
-                          </Badge>
-                        </div>
-                        <div className={`text-2xl font-bold ${stat.color} mb-2`}>
-                          {stat.value}
-                        </div>
-                        <div className="text-sm text-muted-foreground">
-                          {stat.label}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              </motion.div>
 
               {/* Recent Diagnosis */}
               <motion.div
@@ -185,194 +330,197 @@ export default function BeliefHomePage() {
                     <div className="space-y-4">
                       <div className="flex items-center justify-between">
                         <div>
-                          <h4 className="font-medium">信念診断結果</h4>
+                          <h4 className="font-medium">AI信念分析</h4>
                           <p className="text-sm text-muted-foreground">
-                            {latestDiagnosis.createdAt.toLocaleDateString('ja-JP')}
+                            最新の分析結果
                           </p>
                         </div>
-                        <Badge variant="default" className="flex items-center gap-1">
-                          <Star className="h-3 w-3" />
-                          完了
+                        <Badge variant="secondary" className="flex items-center gap-1">
+                          <Brain className="h-3 w-3" />
+                          AI分析
                         </Badge>
                       </div>
 
-                      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                        {latestDiagnosis.aiAnalysis.topConstraints.map((constraint, index) => (
-                          <div key={index} className="text-center space-y-2">
-                            <div className="text-sm font-medium">{constraint.theme}</div>
-                            <div className="text-lg font-bold text-primary">
-                              {constraint.impact}/10
-                            </div>
-                            <Progress value={constraint.impact * 10} className="h-1" />
+                      {latestAnalysis ? (
+                        <div className="space-y-4">
+                          <div className="text-xs text-gray-500 mb-2">
+                            最新分析: {latestAnalysis.createdAt ? new Date(latestAnalysis.createdAt).toLocaleString('ja-JP') : 'N/A'}
                           </div>
-                        ))}
-                      </div>
+                          <div className="grid grid-cols-2 gap-4">
+                            <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-center">
+                              <div className="text-sm font-medium text-green-700 mb-1">効果的な信念</div>
+                              <div className="text-xl font-bold text-green-600">
+                                {beliefStats.empowering}
+                              </div>
+                              <div className="text-xs text-green-600">目標達成を促進</div>
+                            </div>
+                            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-center">
+                              <div className="text-sm font-medium text-red-700 mb-1">制限的な信念</div>
+                              <div className="text-xl font-bold text-red-600">
+                                {beliefStats.limiting}
+                              </div>
+                              <div className="text-xs text-red-600">改善が必要</div>
+                            </div>
+                          </div>
+                          
+                          <div className="p-3 bg-primary/5 border border-primary/20 rounded-lg">
+                            <div className="flex items-center gap-2 mb-2">
+                              <div className="text-2xl font-bold text-primary">
+                                {latestAnalysis.overallAssessment?.score || 'N/A'}/10
+                              </div>
+                              <div className="text-sm text-gray-600">信念システムスコア</div>
+                            </div>
+                            <p className="text-xs text-gray-600">
+                              {latestAnalysis.createdAt && new Date(latestAnalysis.createdAt).toLocaleDateString('ja-JP')} に分析
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg text-center">
+                            <div className="text-sm font-medium text-gray-500 mb-1">効果的な信念</div>
+                            <div className="text-xl font-bold text-gray-400">?</div>
+                            <div className="text-xs text-gray-400">分析未実施</div>
+                          </div>
+                          <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg text-center">
+                            <div className="text-sm font-medium text-gray-500 mb-1">制限的な信念</div>
+                            <div className="text-xl font-bold text-gray-400">?</div>
+                            <div className="text-xs text-gray-400">分析未実施</div>
+                          </div>
+                        </div>
+                      )}
 
-                      <div className="p-3 bg-muted/30 rounded-lg">
-                        <p className="text-sm">
-                          <span className="font-medium">主要提案:</span> {latestDiagnosis.aiAnalysis.recommendations[0].title}
+                      <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                        <div className="flex items-center gap-2 mb-2">
+                          <Lightbulb className="h-4 w-4 text-blue-600" />
+                          <span className="font-medium text-blue-800">最新の改善提案</span>
+                        </div>
+                        <p className="text-sm text-blue-700">
+                          あなたの考え方、感情、行動を分析して個人的な信念改善提案を生成します
                         </p>
+                        <Button variant="outline" size="sm" className="mt-2" asChild>
+                          <a href="/belief/diagnosis">
+                            <Brain className="mr-1 h-3 w-3" />
+                            新しい分析を実行
+                          </a>
+                        </Button>
                       </div>
                     </div>
                   </CardContent>
                 </Card>
               </motion.div>
 
-              {/* Recent Entries */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 0.3 }}
-              >
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center justify-between">
-                      <span className="flex items-center gap-2">
-                        <FileText className="h-5 w-5" />
-                        最近のエントリー
-                      </span>
-                      <Button variant="ghost" size="sm" asChild>
-                        <a href="/belief/journal">
-                          すべて見る <ArrowRight className="ml-1 h-4 w-4" />
-                        </a>
-                      </Button>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    {recentEntries.map((entry, index) => (
-                      <div 
-                        key={entry.id}
-                        className="flex items-start gap-4 p-4 rounded-lg border hover:bg-muted/50 transition-colors cursor-pointer"
-                      >
-                        <div className="w-3 h-3 rounded-full mt-2 bg-green-500" />
-                        <div className="flex-1">
-                          <h4 className="font-medium mb-1">{entry.title}</h4>
-                          <p className="text-sm text-muted-foreground line-clamp-2 mb-2">
-                            {entry.memo || entry.afterBelief}
-                          </p>
-                          <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                            <span className="flex items-center gap-1">
-                              <Calendar className="h-3 w-3" />
-                              {entry.createdAt.toLocaleDateString('ja-JP')}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <Target className="h-3 w-3" />
-                              影響度: {entry.emotionalImpact}/10
-                            </span>
-                            <Badge variant="outline" className="text-xs">
-                              {entry.tags[0]}
-                            </Badge>
+              {/* All Identified Beliefs from All Analyses */}
+              {allAnalyses.length > 0 && (
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.5, delay: 0.3 }}
+                >
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center justify-between">
+                        <span className="flex items-center gap-2">
+                          <Target className="h-5 w-5" />
+                          特定された信念 (全{allAnalyses.reduce((total, analysis) => total + (analysis.identifiedBeliefs?.length || 0), 0)}件)
+                        </span>
+                        <Button variant="ghost" size="sm" asChild>
+                          <a href="/belief/diagnosis">
+                            新しい分析 <ArrowRight className="ml-1 h-4 w-4" />
+                          </a>
+                        </Button>
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-6">
+                      {allAnalyses.map((analysis, analysisIndex) => (
+                        <div key={analysis.id || analysisIndex} className="space-y-4">
+                          <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+                            <h5 className="text-sm font-semibold text-gray-700">
+                              分析 {analysisIndex + 1} ({analysis.createdAt ? new Date(analysis.createdAt).toLocaleDateString('ja-JP') : '日付不明'})
+                            </h5>
+                            <div className="flex items-center gap-2">
+                              <Badge variant="secondary" className="text-xs">
+                                信念 {(analysis.identifiedBeliefs || []).length}件
+                              </Badge>
+                              <Badge 
+                                variant="outline" 
+                                className={`text-xs ${
+                                  analysis.overallAssessment?.score >= 7 ? 'text-green-600 border-green-300' :
+                                  analysis.overallAssessment?.score >= 5 ? 'text-yellow-600 border-yellow-300' :
+                                  'text-red-600 border-red-300'
+                                }`}
+                              >
+                                スコア {analysis.overallAssessment?.score || 'N/A'}/10
+                              </Badge>
+                            </div>
+                          </div>
+                          
+                          <div className="grid grid-cols-1 gap-3">
+                            {(analysis.identifiedBeliefs || []).map((belief: any, beliefIndex: number) => {
+                              const IconComponent = getBeliefCategoryIcon(belief.category);
+                              return (
+                                <div key={beliefIndex} className="flex items-start gap-3 p-4 rounded-lg border bg-gray-50 hover:bg-gray-100 transition-colors">
+                                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-gray-200 to-gray-300 flex items-center justify-center flex-shrink-0">
+                                    <IconComponent className="h-4 w-4 text-gray-600" />
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 mb-1">
+                                      <Badge className={`${getBeliefCategoryColor(belief.category)} text-xs`}>
+                                        {belief.category === 'empowering' ? '効果的' :
+                                         belief.category === 'limiting' ? '制限的' : '中立的'}
+                                      </Badge>
+                                      <Badge variant="outline" className={`text-xs ${belief.impact === 'high' ? 'text-red-600' : belief.impact === 'medium' ? 'text-yellow-600' : 'text-green-600'}`}>
+                                        {belief.impact === 'high' ? '高影響' :
+                                         belief.impact === 'medium' ? '中影響' : '低影響'}
+                                      </Badge>
+                                    </div>
+                                    <h6 className="font-medium text-sm text-gray-900 mb-1">"{belief.belief}"</h6>
+                                    <p className="text-xs text-gray-700 leading-relaxed line-clamp-2 mb-3">{belief.description}</p>
+                                    <div className="flex items-center gap-2">
+                                      <Button 
+                                        variant="ghost" 
+                                        size="sm" 
+                                        className="h-7 px-2 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                        onClick={() => handleCoachBelief(belief)}
+                                      >
+                                        <Bot className="h-3 w-3 mr-1" />
+                                        AIコーチング
+                                      </Button>
+                                      <Button 
+                                        variant="ghost" 
+                                        size="sm" 
+                                        className="h-7 px-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
+                                        onClick={() => handleDeleteBelief(analysis.timestamp, beliefIndex)}
+                                      >
+                                        <Trash2 className="h-3 w-3 mr-1" />
+                                        削除
+                                      </Button>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
+                      ))}
+                      
+                      <div className="text-center pt-4 border-t border-gray-200">
+                        <Button variant="outline" size="sm" asChild>
+                          <a href="/belief/diagnosis">
+                            新しい分析を実行 <Plus className="ml-1 h-3 w-3" />
+                          </a>
+                        </Button>
                       </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              </motion.div>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              )}
+
             </div>
 
             {/* Sidebar */}
             <div className="space-y-6">
-              {/* Progress Chart */}
-              <motion.div
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.5, delay: 0.4 }}
-              >
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-lg flex items-center gap-2">
-                      <TrendingUp className="h-4 w-4" />
-                      成長トレンド
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <RichSparkline
-                      label="平均明確度"
-                      value="7.8"
-                      change={{
-                        value: "+1.2",
-                        trend: "up"
-                      }}
-                      data={progressData.map(d => d.impact)}
-                      width={200}
-                      height={60}
-                      color="#6366f1"
-                      className="mb-4"
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      過去8週間の推移（10点満点）
-                    </p>
-                  </CardContent>
-                </Card>
-              </motion.div>
 
-              {/* Active Trends */}
-              <motion.div
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.5, delay: 0.5 }}
-              >
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-lg flex items-center gap-2">
-                      <BarChart3 className="h-4 w-4" />
-                      注目トレンド
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    {currentTrends.map((trend, index) => (
-                      <div key={index} className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-medium">{trend.period}</span>
-                          <Badge variant={trend.averageImpact > 7 ? 'default' : 'secondary'} className="text-xs">
-                            ↗ {(trend.positiveRatio * 100).toFixed(0)}%
-                          </Badge>
-                        </div>
-                        <Progress 
-                          value={trend.averageImpact * 10} 
-                          className="h-2" 
-                        />
-                        <p className="text-xs text-muted-foreground">
-                          総エントリー: {trend.totalEntries}件
-                        </p>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              </motion.div>
-
-              {/* Recent Activity */}
-              <motion.div
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.5, delay: 0.6 }}
-              >
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-lg flex items-center gap-2">
-                      <Clock className="h-4 w-4" />
-                      最近の活動
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {recentActivities.map((activity, index) => (
-                      <div key={index} className="flex items-center gap-3">
-                        <div className={`w-2 h-2 rounded-full ${
-                          activity.type === 'entry' ? 'bg-blue-500' :
-                          activity.type === 'analysis' ? 'bg-green-500' :
-                          activity.type === 'reflection' ? 'bg-purple-500' : 'bg-orange-500'
-                        }`} />
-                        <div className="flex-1">
-                          <p className="text-sm font-medium">{activity.title}</p>
-                          <p className="text-xs text-muted-foreground">{activity.time}</p>
-                        </div>
-                        <activity.icon className="h-3 w-3 text-muted-foreground" />
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              </motion.div>
 
               {/* Quick Actions */}
               <motion.div
@@ -388,27 +536,59 @@ export default function BeliefHomePage() {
                     <Button variant="outline" className="w-full justify-start" asChild>
                       <a href="/belief/diagnosis">
                         <Brain className="mr-3 h-4 w-4" />
-                        信念診断
+                        新しい分析を実行
                       </a>
                     </Button>
                     <Button variant="outline" className="w-full justify-start" asChild>
-                      <a href="/belief/journal">
-                        <Plus className="mr-3 h-4 w-4" />
-                        新エントリー
+                      <a href="/coach">
+                        <MessageSquare className="mr-3 h-4 w-4" />
+                        AIコーチに相談
                       </a>
                     </Button>
-                    <Button variant="outline" className="w-full justify-start" asChild>
-                      <a href="/belief/trends">
-                        <TrendingUp className="mr-3 h-4 w-4" />
-                        トレンド分析
-                      </a>
-                    </Button>
-                    <Button variant="outline" className="w-full justify-start" asChild>
-                      <a href="/belief/inspire">
-                        <Lightbulb className="mr-3 h-4 w-4" />
-                        インスピレーション
-                      </a>
-                    </Button>
+                  </CardContent>
+                </Card>
+              </motion.div>
+
+              {/* Practice Tracker */}
+              <motion.div
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.5, delay: 0.8 }}
+              >
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-lg flex items-center gap-2">
+                      <Target className="h-4 w-4" />
+                      今日の実践
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-3">
+                      <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="font-medium text-blue-800 text-sm">推奨実践</span>
+                          <Badge variant="secondary" className="text-xs">5分</Badge>
+                        </div>
+                        <p className="text-sm text-blue-700 mb-2">
+                          「私は完璧でなくても価値のある存在だ」を声に出して3回唱える
+                        </p>
+                        <Button size="sm" className="w-full">
+                          <CheckCircle className="h-3 w-3 mr-1" />
+                          完了報告
+                        </Button>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 gap-2 text-center">
+                        <div className="p-2 bg-green-50 rounded">
+                          <div className="text-lg font-bold text-green-600">7</div>
+                          <div className="text-xs text-green-700">連続実践日</div>
+                        </div>
+                        <div className="p-2 bg-orange-50 rounded">
+                          <div className="text-lg font-bold text-orange-600">85%</div>
+                          <div className="text-xs text-orange-700">今月の達成率</div>
+                        </div>
+                      </div>
+                    </div>
                   </CardContent>
                 </Card>
               </motion.div>
@@ -416,45 +596,6 @@ export default function BeliefHomePage() {
           </div>
         </TabsContent>
 
-        {/* Progress Tab */}
-        <TabsContent value="progress" className="space-y-6">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <TrendingUp className="h-5 w-5" />
-                  成長の軌跡
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <LineChart
-                  data={progressData}
-                  lines={[
-                    { 
-                      dataKey: 'clarity', 
-                      stroke: '#6366f1', 
-                      name: '明確度',
-                      strokeWidth: 3
-                    },
-                    { 
-                      dataKey: 'confidence', 
-                      stroke: '#10b981', 
-                      name: '確信度',
-                      strokeWidth: 3
-                    }
-                  ]}
-                  xAxisKey="week"
-                  height={300}
-                  className="mt-4"
-                />
-              </CardContent>
-            </Card>
-          </motion.div>
-        </TabsContent>
 
         {/* Insights Tab */}
         <TabsContent value="insights" className="space-y-6">
@@ -463,61 +604,106 @@ export default function BeliefHomePage() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
           >
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {latestDiagnosis.aiAnalysis.recommendations.slice(0, 2).map((recommendation, index) => (
-                <Card key={index}>
-                  <CardContent className="p-6">
-                    <div className="flex items-start gap-4">
-                      <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                        <Lightbulb className="h-5 w-5 text-primary" />
-                      </div>
-                      <div className="flex-1">
-                        <h4 className="font-medium mb-2">提案 {index + 1}</h4>
-                        <p className="text-sm text-muted-foreground">
-                          {recommendation.title}
-                        </p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <h3 className="text-lg font-semibold">AIインサイト & 改善提案</h3>
+                <p className="text-sm text-muted-foreground">
+                  分析結果に基づく個人専用の成長アドバイス
+                </p>
+              </div>
+              <Button 
+                variant="outline" 
+                onClick={generateInsights}
+                disabled={isLoadingInsights}
+                className="flex items-center gap-2"
+              >
+                {isLoadingInsights ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                    分析中...
+                  </>
+                ) : (
+                  <>
+                    <Zap className="h-4 w-4" />
+                    最新の提案を取得
+                  </>
+                )}
+              </Button>
             </div>
-          </motion.div>
-        </TabsContent>
 
-        {/* Resources Tab */}
-        <TabsContent value="resources" className="space-y-6">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {mockInspirationContent.slice(0, 6).map((content, index) => (
-                <Card key={content.id} className="hover:shadow-lg transition-all duration-200 cursor-pointer">
-                  <CardContent className="p-6">
-                    <div className="space-y-4">
-                      <div className="text-3xl">💭</div>
-                      <div>
-                        <h3 className="font-semibold mb-2">{content.title}</h3>
-                        <p className="text-sm text-muted-foreground line-clamp-3">
-                          {content.before} → {content.after}
-                        </p>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <Badge variant="outline" className="text-xs">
-                          {content.category}
-                        </Badge>
-                        <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <Heart className="h-3 w-3 fill-current text-red-500" />
-                          {content.likes}
-                        </div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+            {personalInsights.length === 0 && !isLoadingInsights ? (
+              <Card>
+                <CardContent className="p-6 text-center">
+                  <Lightbulb className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                  <p className="text-muted-foreground">
+                    インサイトを生成するには「インサイト更新」ボタンをクリックしてください
+                  </p>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="space-y-4">
+                {personalInsights.map((insight, index) => {
+                  const IconComponent = getCategoryIcon(insight.category);
+                  return (
+                    <motion.div
+                      key={insight.id}
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.3, delay: index * 0.1 }}
+                    >
+                      <Card className={`border-l-4 ${getPriorityColor(insight.priority)}`}>
+                        <CardContent className="p-6">
+                          <div className="flex items-start gap-4">
+                            <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+                              <IconComponent className="h-5 w-5 text-primary" />
+                            </div>
+                            <div className="flex-1">
+                              <div className="flex items-center gap-2 mb-2">
+                                <h4 className="font-semibold text-gray-900">{insight.title}</h4>
+                                <Badge 
+                                  variant={insight.priority === 'high' ? 'destructive' : 
+                                          insight.priority === 'medium' ? 'default' : 'secondary'}
+                                  className="text-xs"
+                                >
+                                  {insight.priority === 'high' ? '高' : 
+                                   insight.priority === 'medium' ? '中' : '低'}
+                                </Badge>
+                                {insight.actionable && (
+                                  <Badge variant="outline" className="text-xs text-gray-700 border-gray-300">
+                                    実行可能
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="text-sm text-gray-900 mb-3 leading-relaxed">
+                                {insight.description}
+                              </p>
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs text-muted-foreground">
+                                  カテゴリー: {
+                                    insight.category === 'goal-alignment' ? '目標整合性' :
+                                    insight.category === 'belief-improvement' ? '信念改善' :
+                                    insight.category === 'action-recommendation' ? 'アクション推奨' :
+                                    'マインドセット転換'
+                                  }
+                                </span>
+                                {insight.actionable && (
+                                  <Button variant="ghost" size="sm" asChild>
+                                    <a href="/coach" className="flex items-center gap-1">
+                                      <MessageSquare className="h-3 w-3" />
+                                      相談する
+                                    </a>
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            )}
           </motion.div>
         </TabsContent>
       </Tabs>

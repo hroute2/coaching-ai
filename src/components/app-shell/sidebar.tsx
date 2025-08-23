@@ -9,21 +9,33 @@ import {
   CheckCircle, 
   RotateCcw, 
   BookOpen, 
-  Users, 
-  BarChart3, 
   Settings, 
-  Shield,
   ChevronLeft,
   ChevronRight,
   Heart,
   MessageCircle,
-  Zap
+  Zap,
+  Target,
+  Brain
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useUIStore } from '@/store/ui';
 import { cn } from '@/lib/utils';
 
-const navigationItems = [
+interface NavigationItem {
+  name: string;
+  href: string;
+  icon: any;
+  shortcut: string;
+  badge?: string;
+}
+
+interface NavigationGroup {
+  title: string;
+  items: NavigationItem[];
+}
+
+const navigationItems: NavigationGroup[] = [
   {
     title: 'メイン',
     items: [
@@ -34,23 +46,16 @@ const navigationItems = [
     ]
   },
   {
-    title: 'チーム',
+    title: 'AIコーチング',
     items: [
-      { name: 'チーム管理', href: '/team', icon: Users, shortcut: 'G T' },
-      { name: 'レポート', href: '/reports', icon: BarChart3, shortcut: 'G P' },
-    ]
-  },
-  {
-    title: 'AIモジュール',
-    items: [
-      { name: 'ビリーフ', href: '/belief', icon: Heart, shortcut: 'G B', badge: 'New' },
-      { name: 'コーチング', href: '/coach', icon: MessageCircle, shortcut: 'G O', badge: 'Beta' },
+      { name: 'AI信念分析', href: '/belief/diagnosis', icon: Brain, shortcut: 'G A' },
+      { name: '信念ダッシュボード', href: '/belief', icon: Heart, shortcut: 'G B' },
+      { name: 'コーチング', href: '/coach', icon: MessageCircle, shortcut: 'G O' },
     ]
   },
   {
     title: '設定',
     items: [
-      { name: '管理', href: '/admin', icon: Shield, shortcut: 'G A' },
       { name: '設定', href: '/settings', icon: Settings, shortcut: 'G S' },
     ]
   },
@@ -147,7 +152,7 @@ export function Sidebar() {
                             >
                               <span>{item.name}</span>
                               <div className="flex items-center space-x-2">
-                                {'badge' in item && item.badge && (
+                                {item.badge && (
                                   <span className={cn(
                                     "px-1.5 py-0.5 text-xs rounded-full",
                                     item.badge === 'New' ? "bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-300" :

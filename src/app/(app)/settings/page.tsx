@@ -36,6 +36,7 @@ import {
   Target
 } from 'lucide-react';
 import { useUIStore } from '@/store/ui';
+import DataExportPanel from '@/components/data-export-panel';
 
 export default function SettingsPage() {
   const { theme, setTheme } = useUIStore();
@@ -44,13 +45,31 @@ export default function SettingsPage() {
   
   // Profile settings
   const [profile, setProfile] = useState({
-    name: '田中 太郎',
-    email: 'tanaka@example.com',
-    role: 'プロダクトマネージャー',
-    department: 'プロダクト開発',
-    bio: 'チームの生産性向上とプロダクト品質の改善に取り組んでいます。',
+    name: '石井 博将',
+    email: 'ishii@example.com',
+    role: '個人ユーザー',
+    department: '個人開発',
+    bio: '個人の生産性向上と目標達成に向けてAIコーチングを活用しています。',
     location: '東京',
     timezone: 'Asia/Tokyo'
+  });
+
+  // Long-term goals
+  const [longTermGoals, setLongTermGoals] = useState({
+    yearlyGoals: [
+      '個人の生産性を前年比で30%向上させる',
+      '新しいスキルを5つ以上習得する',
+      '健康的なワークライフバランスを確立する'
+    ],
+    quarterlyGoals: [
+      'AIコーチングを活用した日次ルーティンを確立',
+      '個人プロジェクトを進めて成果を出す'
+    ],
+    values: [
+      '継続的な学習と成長',
+      '効率的で意味のある作業',
+      'バランスの取れた生活'
+    ]
   });
 
   // Notification settings
@@ -88,6 +107,11 @@ export default function SettingsPage() {
   const handleSaveProfile = () => {
     // Save profile logic
     console.log('Profile saved:', profile);
+  };
+
+  const handleSaveLongTermGoals = () => {
+    // Save long-term goals logic
+    console.log('Long-term goals saved:', longTermGoals);
   };
 
   const handleSaveNotifications = () => {
@@ -128,8 +152,9 @@ export default function SettingsPage() {
       </motion.div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="grid w-full grid-cols-6">
+        <TabsList className="grid w-full grid-cols-7">
           <TabsTrigger value="profile">プロフィール</TabsTrigger>
+          <TabsTrigger value="data">データ</TabsTrigger>
           <TabsTrigger value="notifications">通知</TabsTrigger>
           <TabsTrigger value="privacy">プライバシー</TabsTrigger>
           <TabsTrigger value="appearance">外観</TabsTrigger>
@@ -230,6 +255,148 @@ export default function SettingsPage() {
                           </SelectContent>
                         </Select>
                       </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </motion.div>
+
+              {/* Long-term Goals */}
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5, delay: 0.15 }}
+              >
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Target className="h-5 w-5" />
+                      長期目標・価値観
+                    </CardTitle>
+                    <p className="text-sm text-muted-foreground">
+                      年間目標、四半期目標、大切にする価値観を設定してください。
+                    </p>
+                  </CardHeader>
+                  <CardContent className="space-y-6">
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <Label className="text-base font-medium">年間目標</Label>
+                        {longTermGoals.yearlyGoals.map((goal, index) => (
+                          <div key={index} className="flex items-center gap-2">
+                            <Input
+                              value={goal}
+                              onChange={(e) => {
+                                const newGoals = [...longTermGoals.yearlyGoals];
+                                newGoals[index] = e.target.value;
+                                setLongTermGoals({ ...longTermGoals, yearlyGoals: newGoals });
+                              }}
+                              placeholder={`年間目標 ${index + 1}`}
+                            />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                const newGoals = longTermGoals.yearlyGoals.filter((_, i) => i !== index);
+                                setLongTermGoals({ ...longTermGoals, yearlyGoals: newGoals });
+                              }}
+                            >
+                              削除
+                            </Button>
+                          </div>
+                        ))}
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setLongTermGoals({
+                              ...longTermGoals,
+                              yearlyGoals: [...longTermGoals.yearlyGoals, '']
+                            });
+                          }}
+                        >
+                          + 年間目標を追加
+                        </Button>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="text-base font-medium">四半期目標</Label>
+                        {longTermGoals.quarterlyGoals.map((goal, index) => (
+                          <div key={index} className="flex items-center gap-2">
+                            <Input
+                              value={goal}
+                              onChange={(e) => {
+                                const newGoals = [...longTermGoals.quarterlyGoals];
+                                newGoals[index] = e.target.value;
+                                setLongTermGoals({ ...longTermGoals, quarterlyGoals: newGoals });
+                              }}
+                              placeholder={`四半期目標 ${index + 1}`}
+                            />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                const newGoals = longTermGoals.quarterlyGoals.filter((_, i) => i !== index);
+                                setLongTermGoals({ ...longTermGoals, quarterlyGoals: newGoals });
+                              }}
+                            >
+                              削除
+                            </Button>
+                          </div>
+                        ))}
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setLongTermGoals({
+                              ...longTermGoals,
+                              quarterlyGoals: [...longTermGoals.quarterlyGoals, '']
+                            });
+                          }}
+                        >
+                          + 四半期目標を追加
+                        </Button>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="text-base font-medium">大切にする価値観</Label>
+                        {longTermGoals.values.map((value, index) => (
+                          <div key={index} className="flex items-center gap-2">
+                            <Input
+                              value={value}
+                              onChange={(e) => {
+                                const newValues = [...longTermGoals.values];
+                                newValues[index] = e.target.value;
+                                setLongTermGoals({ ...longTermGoals, values: newValues });
+                              }}
+                              placeholder={`価値観 ${index + 1}`}
+                            />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                const newValues = longTermGoals.values.filter((_, i) => i !== index);
+                                setLongTermGoals({ ...longTermGoals, values: newValues });
+                              }}
+                            >
+                              削除
+                            </Button>
+                          </div>
+                        ))}
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setLongTermGoals({
+                              ...longTermGoals,
+                              values: [...longTermGoals.values, '']
+                            });
+                          }}
+                        >
+                          + 価値観を追加
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <Button onClick={handleSaveLongTermGoals} className="w-full md:w-auto">
+                        長期目標を保存
+                      </Button>
                     </div>
                   </CardContent>
                 </Card>
@@ -358,6 +525,11 @@ export default function SettingsPage() {
               </motion.div>
             </div>
           </div>
+        </TabsContent>
+
+        {/* Data Tab */}
+        <TabsContent value="data" className="space-y-6">
+          <DataExportPanel />
         </TabsContent>
 
         {/* Notifications Tab */}

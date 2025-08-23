@@ -24,7 +24,7 @@ import {
   Share2,
   RefreshCw
 } from 'lucide-react';
-import { mockBeliefTrends, generateBeliefProgressData, mockBeliefEntries } from '@/lib/belief';
+import { mockBeliefTrends, generateBeliefProgressData, getBeliefEntries } from '@/lib/belief';
 
 export default function BeliefTrendsPage() {
   const [activeTab, setActiveTab] = useState('overview');

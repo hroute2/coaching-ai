@@ -107,13 +107,13 @@ export function Header() {
           {/* User Menu */}
           <div className="flex items-center space-x-3 pl-3 border-l">
             <div className="text-right">
-              <div className="text-sm font-medium">田中 太郎</div>
-              <div className="text-xs text-muted-foreground">プロダクトマネージャー</div>
+              <div className="text-sm font-medium">石井 博将</div>
+              <div className="text-xs text-muted-foreground">個人ユーザー</div>
             </div>
             <Avatar className="h-9 w-9">
-              <AvatarImage src="/avatars/01.png" alt="田中 太郎" />
+              <AvatarImage src="/avatars/01.png" alt="石井 博将" />
               <AvatarFallback className="bg-primary-100 text-primary-600 font-semibold">
-                田中
+                石井
               </AvatarFallback>
             </Avatar>
           </div>

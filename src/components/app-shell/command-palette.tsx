@@ -58,11 +58,9 @@ export function CommandPalette() {
   useHotkeys('g c', () => router.push('/checkin'));
   useHotkeys('g r', () => router.push('/reviews'));
   useHotkeys('g k', () => router.push('/knowledge'));
-  useHotkeys('g t', () => router.push('/team'));
   useHotkeys('g p', () => router.push('/reports'));
   useHotkeys('g b', () => router.push('/belief'));
   useHotkeys('g o', () => router.push('/coach'));
-  useHotkeys('g a', () => router.push('/admin'));
   useHotkeys('g s', () => router.push('/settings'));
 
   const commands: CommandItem[] = [
@@ -100,14 +98,6 @@ export function CommandPalette() {
       group: 'ナビゲーション',
     },
     {
-      id: 'nav-team',
-      title: 'チーム管理',
-      subtitle: 'チームの状況を確認',
-      icon: Users,
-      action: () => router.push('/team'),
-      group: 'ナビゲーション',
-    },
-    {
       id: 'nav-reports',
       title: 'レポート',
       subtitle: '分析レポートを生成',
@@ -132,14 +122,6 @@ export function CommandPalette() {
       action: () => router.push('/coach'),
       group: 'AIモジュール',
       badge: 'Beta',
-    },
-    {
-      id: 'nav-admin',
-      title: '管理',
-      subtitle: 'システム管理設定',
-      icon: Shield,
-      action: () => router.push('/admin'),
-      group: 'システム',
     },
     {
       id: 'nav-settings',

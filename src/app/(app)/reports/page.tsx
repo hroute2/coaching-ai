@@ -25,11 +25,11 @@ import {
   Mail,
   Printer
 } from 'lucide-react';
-import { generateMonthlyData, generateOutcomeData, mockTeamKPIs } from '@/lib/data';
+import { generateMonthlyData, generateOutcomeData, personalKPIs } from '@/lib/data';
 
 export default function ReportsPage() {
   const [dateRange, setDateRange] = useState<Date | undefined>(new Date());
-  const [reportType, setReportType] = useState('team');
+  const [reportType, setReportType] = useState('personal');
   const [period, setPeriod] = useState('monthly');
   const [activeTab, setActiveTab] = useState('overview');
 

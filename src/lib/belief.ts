@@ -1,4 +1,5 @@
 // ビリーフモジュール用のダミーデータ
+import { BeliefAnalysisResult } from './api-client';
 
 export interface BeliefEntry {
   id: string;
@@ -78,8 +79,8 @@ export interface BeliefInspiration {
   isAnonymous: boolean;
 }
 
-// ダミービリーフエントリー
-export const mockBeliefEntries: BeliefEntry[] = [
+// ビリーフエントリーのストレージ管理
+let beliefEntries: BeliefEntry[] = [
   {
     id: '1',
     userId: '1',
@@ -124,6 +125,328 @@ export const mockBeliefEntries: BeliefEntry[] = [
     practiceFrequency: 'daily',
   },
 ];
+
+// ビリーフエントリーを取得する関数
+export const getBeliefEntries = (): BeliefEntry[] => {
+  return beliefEntries;
+};
+
+// ビリーフエントリーを追加する関数
+export const addBeliefEntry = (entry: Omit<BeliefEntry, 'id' | 'createdAt' | 'updatedAt'>): BeliefEntry => {
+  const newEntry: BeliefEntry = {
+    ...entry,
+    id: Date.now().toString(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+  
+  beliefEntries = [newEntry, ...beliefEntries];
+  
+  // ローカルストレージに保存（ブラウザ環境でのみ）
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('beliefEntries', JSON.stringify(beliefEntries));
+    } catch (error) {
+      console.error('ローカルストレージへの保存に失敗しました:', error);
+    }
+  }
+  
+  return newEntry;
+};
+
+// ローカルストレージからビリーフエントリーを読み込む関数
+export const loadBeliefEntriesFromStorage = (): void => {
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = localStorage.getItem('beliefEntries');
+      if (stored) {
+        const parsedEntries = JSON.parse(stored);
+        // Dateオブジェクトを復元
+        beliefEntries = parsedEntries.map((entry: any) => ({
+          ...entry,
+          createdAt: new Date(entry.createdAt),
+          updatedAt: new Date(entry.updatedAt),
+        }));
+      }
+    } catch (error) {
+      console.error('ローカルストレージからの読み込みに失敗しました:', error);
+    }
+  }
+};
+
+// 後方互換性のため
+export const mockBeliefEntries = beliefEntries;
+
+// 信念分析結果の管理
+let beliefAnalysisResults: BeliefAnalysisResult[] = [];
+
+// 信念分析結果を保存する関数
+export const saveBeliefAnalysis = (result: BeliefAnalysisResult): void => {
+  const analysis: BeliefAnalysisResult = {
+    ...result,
+    timestamp: new Date().toISOString()
+  };
+  
+  // 新しい分析結果を配列の先頭に追加（蓄積型）
+  beliefAnalysisResults = [analysis, ...beliefAnalysisResults];
+  
+  // ローカルストレージに保存
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('beliefAnalysisResults', JSON.stringify(beliefAnalysisResults));
+    } catch (error) {
+      console.error('分析結果の保存に失敗しました:', error);
+    }
+  }
+};
+
+// 信念分析結果を取得する関数
+export const getBeliefAnalysisResults = (): BeliefAnalysisResult[] => {
+  return beliefAnalysisResults;
+};
+
+// 最新の信念分析結果を取得する関数
+export const getLatestBeliefAnalysis = (): BeliefAnalysisResult | null => {
+  return beliefAnalysisResults[0] || null;
+};
+
+// 信念分析結果を削除する関数
+export const deleteBeliefAnalysis = (timestamp: string): void => {
+  beliefAnalysisResults = beliefAnalysisResults.filter(result => result.timestamp !== timestamp);
+  
+  // ローカルストレージも更新
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('beliefAnalysisResults', JSON.stringify(beliefAnalysisResults));
+    } catch (error) {
+      console.error('分析結果の削除に失敗しました:', error);
+    }
+  }
+};
+
+// 特定の信念を削除する関数
+export const deleteBelief = (analysisTimestamp: string, beliefIndex: number): void => {
+  const analysisIndex = beliefAnalysisResults.findIndex(result => result.timestamp === analysisTimestamp);
+  if (analysisIndex !== -1 && beliefAnalysisResults[analysisIndex].identifiedBeliefs) {
+    beliefAnalysisResults[analysisIndex].identifiedBeliefs.splice(beliefIndex, 1);
+    
+    // ローカルストレージも更新
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('beliefAnalysisResults', JSON.stringify(beliefAnalysisResults));
+      } catch (error) {
+        console.error('信念の削除に失敗しました:', error);
+      }
+    }
+  }
+};
+
+// 全ての分析結果から統計を計算する関数
+export const calculateBeliefStatistics = () => {
+  const allBeliefs = beliefAnalysisResults.flatMap(result => result.identifiedBeliefs || []);
+  
+  return {
+    empowering: allBeliefs.filter(b => b.category === 'empowering').length,
+    limiting: allBeliefs.filter(b => b.category === 'limiting').length,
+    neutral: allBeliefs.filter(b => b.category === 'neutral').length,
+    total: allBeliefs.length
+  };
+};
+
+// ローカルストレージから分析結果を読み込む関数
+export const loadBeliefAnalysisFromStorage = (): void => {
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = localStorage.getItem('beliefAnalysisResults');
+      if (stored) {
+        const parsedResults = JSON.parse(stored);
+        beliefAnalysisResults = parsedResults;
+      }
+    } catch (error) {
+      console.error('分析結果の読み込みに失敗しました:', error);
+      beliefAnalysisResults = [];
+    }
+  }
+};
+
+// AIコーチング用のデータを準備する関数
+export const prepareBeliefForCoaching = (belief: any) => {
+  return {
+    belief: belief.belief,
+    category: belief.category,
+    impact: belief.impact,
+    description: belief.description,
+    evidence: belief.evidence,
+    rootCause: belief.rootCause
+  };
+};
+
+// 実際の信念進捗データを生成する関数
+export const generateRealBeliefProgressData = (weeks: number = 8) => {
+  const data = [];
+  const analyses = beliefAnalysisResults;
+  const entries = beliefEntries;
+  
+  for (let i = weeks - 1; i >= 0; i--) {
+    const endDate = new Date();
+    endDate.setDate(endDate.getDate() - (i * 7));
+    const startDate = new Date(endDate);
+    startDate.setDate(startDate.getDate() - 7);
+    
+    // その週の分析結果
+    const weekAnalyses = analyses.filter(analysis => {
+      const analysisDate = new Date(analysis.timestamp);
+      return analysisDate >= startDate && analysisDate <= endDate;
+    });
+    
+    // その週のエントリー
+    const weekEntries = entries.filter(entry => {
+      return entry.createdAt >= startDate && entry.createdAt <= endDate;
+    });
+    
+    // ポジティブ比率の計算
+    let positiveRatio = 0;
+    if (weekAnalyses.length > 0) {
+      const totalBeliefs = weekAnalyses.reduce((sum, analysis) => 
+        sum + (analysis.identifiedBeliefs?.length || 0), 0);
+      const empoweringBeliefs = weekAnalyses.reduce((sum, analysis) => 
+        sum + (analysis.identifiedBeliefs?.filter(b => b.category === 'empowering').length || 0), 0);
+      positiveRatio = totalBeliefs > 0 ? Math.round((empoweringBeliefs / totalBeliefs) * 100) : 0;
+    }
+    
+    // 平均スコア
+    const averageScore = weekAnalyses.length > 0 
+      ? weekAnalyses.reduce((sum, analysis) => sum + (analysis.overallAssessment?.score || 0), 0) / weekAnalyses.length
+      : 0;
+    
+    data.push({
+      week: `${endDate.getMonth() + 1}/${endDate.getDate()}`,
+      entries: weekAnalyses.length + weekEntries.length,
+      positiveRatio,
+      impact: Math.round(averageScore * 10) / 10
+    });
+  }
+  
+  return data;
+};
+
+// 週次ポジティブ比率の実データを生成
+export const generateRealWeeklyPositivityData = (weeks: number = 12) => {
+  const data = [];
+  
+  for (let i = weeks - 1; i >= 0; i--) {
+    const endDate = new Date();
+    endDate.setDate(endDate.getDate() - (i * 7));
+    const startDate = new Date(endDate);
+    startDate.setDate(startDate.getDate() - 7);
+    
+    // その週の分析結果
+    const weekAnalyses = beliefAnalysisResults.filter(analysis => {
+      const analysisDate = new Date(analysis.timestamp);
+      return analysisDate >= startDate && analysisDate <= endDate;
+    });
+    
+    let ratio = 0;
+    if (weekAnalyses.length > 0) {
+      const totalBeliefs = weekAnalyses.reduce((sum, analysis) => 
+        sum + (analysis.identifiedBeliefs?.length || 0), 0);
+      const empoweringBeliefs = weekAnalyses.reduce((sum, analysis) => 
+        sum + (analysis.identifiedBeliefs?.filter(b => b.category === 'empowering').length || 0), 0);
+      ratio = totalBeliefs > 0 ? Math.round((empoweringBeliefs / totalBeliefs) * 100) : 0;
+    }
+    
+    data.push({
+      week: `${weeks - i}週前`,
+      ratio
+    });
+  }
+  
+  return data.reverse();
+};
+
+// 週次エントリー数の実データを生成
+export const generateRealWeeklyEntriesData = (weeks: number = 12) => {
+  const data = [];
+  
+  for (let i = weeks - 1; i >= 0; i--) {
+    const endDate = new Date();
+    endDate.setDate(endDate.getDate() - (i * 7));
+    const startDate = new Date(endDate);
+    startDate.setDate(startDate.getDate() - 7);
+    
+    // その週のエントリー数
+    const weekEntries = beliefEntries.filter(entry => {
+      return entry.createdAt >= startDate && entry.createdAt <= endDate;
+    });
+    
+    // その週の分析数
+    const weekAnalyses = beliefAnalysisResults.filter(analysis => {
+      const analysisDate = new Date(analysis.timestamp);
+      return analysisDate >= startDate && analysisDate <= endDate;
+    });
+    
+    data.push({
+      week: `${weeks - i}週前`,
+      entries: weekEntries.length + weekAnalyses.length
+    });
+  }
+  
+  return data.reverse();
+};
+
+// 実際のトレンドデータを生成
+export const generateRealBeliefTrends = () => {
+  const trends = [];
+  const monthsToShow = 3;
+  
+  for (let i = monthsToShow - 1; i >= 0; i--) {
+    const date = new Date();
+    date.setMonth(date.getMonth() - i);
+    const monthStart = new Date(date.getFullYear(), date.getMonth(), 1);
+    const monthEnd = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+    
+    // その月のデータ
+    const monthEntries = beliefEntries.filter(entry => 
+      entry.createdAt >= monthStart && entry.createdAt <= monthEnd);
+    const monthAnalyses = beliefAnalysisResults.filter(analysis => {
+      const analysisDate = new Date(analysis.timestamp);
+      return analysisDate >= monthStart && analysisDate <= monthEnd;
+    });
+    
+    // ポジティブ比率計算
+    const totalBeliefs = monthAnalyses.reduce((sum, analysis) => 
+      sum + (analysis.identifiedBeliefs?.length || 0), 0);
+    const empoweringBeliefs = monthAnalyses.reduce((sum, analysis) => 
+      sum + (analysis.identifiedBeliefs?.filter(b => b.category === 'empowering').length || 0), 0);
+    const positiveRatio = totalBeliefs > 0 ? empoweringBeliefs / totalBeliefs : 0;
+    
+    // 平均影響度
+    const avgImpact = monthEntries.length > 0 
+      ? monthEntries.reduce((sum, entry) => sum + entry.emotionalImpact, 0) / monthEntries.length
+      : 0;
+    
+    // 人気タグ
+    const allTags = monthEntries.flatMap(entry => entry.tags);
+    const tagCounts = allTags.reduce((counts, tag) => {
+      counts[tag] = (counts[tag] || 0) + 1;
+      return counts;
+    }, {} as Record<string, number>);
+    const topTags = Object.entries(tagCounts)
+      .sort(([,a], [,b]) => b - a)
+      .slice(0, 3)
+      .map(([tag]) => tag);
+    
+    trends.push({
+      period: `${date.getFullYear()}年${date.getMonth() + 1}月`,
+      totalEntries: monthEntries.length + monthAnalyses.length,
+      positiveRatio,
+      topTags: topTags.length > 0 ? topTags : ['データなし'],
+      averageImpact: Math.round(avgImpact * 10) / 10
+    });
+  }
+  
+  return trends;
+};
 
 // ダミー診断データ
 export const mockBeliefDiagnosis: BeliefDiagnosis = {
@@ -414,3 +737,6 @@ export const positiveFrameworks = [
     ],
   },
 ];
+
+// 型のエクスポート
+export type { BeliefAnalysisResult };

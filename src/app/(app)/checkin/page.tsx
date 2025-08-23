@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,9 +25,16 @@ import {
   Brain,
   MessageSquare
 } from 'lucide-react';
-import { mockUsers, mockCheckIns, type CheckIn } from '@/lib/data';
+import { currentUser, type CheckIn } from '@/lib/data';
+import { 
+  addCheckIn, 
+  getTodayCheckIn, 
+  getRecentCheckIns, 
+  calculateCheckInStats 
+} from '@/lib/checkin';
 
 export default function CheckInPage() {
+  const router = useRouter();
   const [currentGoals, setCurrentGoals] = useState<string[]>(['']);
   const [completedGoals, setCompletedGoals] = useState<string[]>([]);
   const [blockers, setBlockers] = useState<string[]>(['']);
@@ -38,9 +46,55 @@ export default function CheckInPage() {
   });
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [todayCheckIn, setTodayCheckIn] = useState<CheckIn | null>(null);
+  const [recentCheckIns, setRecentCheckIns] = useState<CheckIn[]>([]);
+  const [weeklyStats, setWeeklyStats] = useState<any>({});
+
+  // Long-term goal progress
+  const [goalProgress, setGoalProgress] = useState({
+    yearlyGoals: [
+      { goal: '個人の生産性を前年比で30%向上させる', progress: 65, todayContribution: 0 },
+      { goal: '新しいスキルを5つ以上習得する', progress: 40, todayContribution: 0 },
+      { goal: '健康的なワークライフバランスを確立する', progress: 75, todayContribution: 0 }
+    ],
+    quarterlyGoals: [
+      { goal: 'AIコーチングを活用した日次ルーティンを確立', progress: 85, todayContribution: 0 },
+      { goal: '個人プロジェクトを進めて成果を出す', progress: 30, todayContribution: 0 }
+    ],
+    valueAlignment: 8 // 1-10 scale for how aligned today's activities were with personal values
+  });
 
   const today = new Date();
-  const latestCheckIn = mockCheckIns[0];
+  
+  useEffect(() => {
+    // 今日のチェックインがあるかチェック
+    const existingCheckIn = getTodayCheckIn();
+    setTodayCheckIn(existingCheckIn);
+    
+    // 最近のチェックインデータを取得
+    const recent = getRecentCheckIns(7); // 過去7日間
+    setRecentCheckIns(recent);
+    
+    // 週間統計を計算
+    const stats = calculateCheckInStats(recent);
+    setWeeklyStats(stats);
+    
+    // 既存のチェックインがある場合、フォームに反映
+    if (existingCheckIn) {
+      setCurrentGoals(existingCheckIn.goals.planned.length > 0 ? existingCheckIn.goals.planned : ['']);
+      setCompletedGoals(existingCheckIn.goals.completed);
+      setBlockers(existingCheckIn.goals.blockers.length > 0 ? existingCheckIn.goals.blockers : ['']);
+      setMetrics({
+        productivity: [existingCheckIn.metrics.productivity],
+        satisfaction: [existingCheckIn.metrics.satisfaction],
+        energy: [existingCheckIn.metrics.energy],
+        stress: [existingCheckIn.metrics.stress]
+      });
+      setNotes(existingCheckIn.notes);
+    }
+  }, []);
+  
+  const latestCheckIn = recentCheckIns.length > 0 ? recentCheckIns[0] : null;
 
   const addGoal = () => {
     setCurrentGoals([...currentGoals, '']);
@@ -72,10 +126,47 @@ export default function CheckInPage() {
 
   const handleSubmit = async (isDraft: boolean = false) => {
     setIsSubmitting(true);
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    setIsSubmitting(false);
-    // Reset form or navigate
+    
+    try {
+      // フィルタリングして空でない項目のみ保存
+      const validGoals = currentGoals.filter(g => g.trim() !== '');
+      const validBlockers = blockers.filter(b => b.trim() !== '');
+      
+      const checkInData: Omit<CheckIn, 'id'> = {
+        userId: currentUser.id,
+        date: new Date(),
+        goals: {
+          planned: validGoals,
+          completed: completedGoals,
+          blockers: validBlockers
+        },
+        metrics: {
+          productivity: metrics.productivity[0],
+          satisfaction: metrics.satisfaction[0],
+          energy: metrics.energy[0],
+          stress: metrics.stress[0]
+        },
+        notes: notes.trim(),
+        aiSuggestions: [] // 後でAI機能を追加可能
+      };
+      
+      // データを保存
+      const savedCheckIn = addCheckIn(checkInData);
+      
+      if (!isDraft) {
+        // 完了時はダッシュボードに遷移
+        router.push('/dashboard');
+      } else {
+        // 下書き保存時は現在のページにとどまり、状態を更新
+        setTodayCheckIn(savedCheckIn);
+        alert('下書きを保存しました');
+      }
+    } catch (error) {
+      console.error('チェックインの保存に失敗しました:', error);
+      alert('保存に失敗しました。もう一度お試しください。');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -101,11 +192,11 @@ export default function CheckInPage() {
         <div className="flex items-center space-x-4">
           <Badge variant="outline" className="flex items-center gap-2">
             <Calendar className="h-3 w-3" />
-            {mockCheckIns.length}回目
+            {recentCheckIns.length}回目
           </Badge>
           <Badge variant="secondary" className="flex items-center gap-2">
             <Clock className="h-3 w-3" />
-            平均完了時間: 5分
+            {todayCheckIn ? '更新中' : '新規作成'}
           </Badge>
         </div>
       </motion.div>
@@ -268,6 +359,116 @@ export default function CheckInPage() {
             </Card>
           </motion.div>
 
+          {/* Long-term Goals Progress */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.45 }}
+          >
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Target className="h-5 w-5" />
+                  長期目標への貢献度
+                </CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  今日の活動が長期目標にどの程度貢献したかを入力してください
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="space-y-4">
+                  <div className="text-sm font-medium text-muted-foreground">年間目標</div>
+                  {goalProgress.yearlyGoals.map((goal, index) => (
+                    <div key={index} className="space-y-3 p-4 border rounded-lg bg-muted/20">
+                      <div className="space-y-2">
+                        <div className="text-sm font-medium">{goal.goal}</div>
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <span>現在の進捗: {goal.progress}%</span>
+                          <Progress value={goal.progress} className="h-1.5 flex-1 max-w-20" />
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-sm">今日の貢献度 (0-10)</Label>
+                        <Slider
+                          value={[goal.todayContribution]}
+                          onValueChange={([value]) => {
+                            const newGoals = [...goalProgress.yearlyGoals];
+                            newGoals[index].todayContribution = value;
+                            setGoalProgress({ ...goalProgress, yearlyGoals: newGoals });
+                          }}
+                          max={10}
+                          step={1}
+                          className="w-full"
+                        />
+                        <div className="text-xs text-muted-foreground text-right">
+                          {goal.todayContribution}/10
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-4">
+                  <div className="text-sm font-medium text-muted-foreground">四半期目標</div>
+                  {goalProgress.quarterlyGoals.map((goal, index) => (
+                    <div key={index} className="space-y-3 p-4 border rounded-lg bg-muted/20">
+                      <div className="space-y-2">
+                        <div className="text-sm font-medium">{goal.goal}</div>
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <span>現在の進捗: {goal.progress}%</span>
+                          <Progress value={goal.progress} className="h-1.5 flex-1 max-w-20" />
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-sm">今日の貢献度 (0-10)</Label>
+                        <Slider
+                          value={[goal.todayContribution]}
+                          onValueChange={([value]) => {
+                            const newGoals = [...goalProgress.quarterlyGoals];
+                            newGoals[index].todayContribution = value;
+                            setGoalProgress({ ...goalProgress, quarterlyGoals: newGoals });
+                          }}
+                          max={10}
+                          step={1}
+                          className="w-full"
+                        />
+                        <div className="text-xs text-muted-foreground text-right">
+                          {goal.todayContribution}/10
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-3 p-4 border rounded-lg bg-muted/20">
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium">価値観との整合性</Label>
+                    <p className="text-xs text-muted-foreground">
+                      今日の活動は自分の価値観とどの程度合致していましたか？
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Slider
+                      value={[goalProgress.valueAlignment]}
+                      onValueChange={([value]) => {
+                        setGoalProgress({ ...goalProgress, valueAlignment: value });
+                      }}
+                      max={10}
+                      min={1}
+                      step={1}
+                      className="w-full"
+                    />
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>合致しない</span>
+                      <span>{goalProgress.valueAlignment}/10</span>
+                      <span>完全に合致</span>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
+
           {/* Submit Buttons */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -343,39 +544,53 @@ export default function CheckInPage() {
                 <CardTitle className="text-lg">前回のチェックイン</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="text-sm text-muted-foreground">
-                  {latestCheckIn.date.toLocaleDateString('ja-JP')}
-                </div>
-                
-                <div className="space-y-2">
-                  <div className="text-sm font-medium">完了した目標</div>
-                  {latestCheckIn.goals.completed.map((goal, index) => (
-                    <div key={index} className="flex items-center gap-2 text-sm">
-                      <CheckCircle2 className="h-3 w-3 text-green-500" />
-                      {goal}
+                {latestCheckIn ? (
+                  <>
+                    <div className="text-sm text-muted-foreground">
+                      {latestCheckIn.date.toLocaleDateString('ja-JP')}
                     </div>
-                  ))}
-                </div>
+                    
+                    <div className="space-y-2">
+                      <div className="text-sm font-medium">完了した目標</div>
+                      {latestCheckIn.goals.completed.length > 0 ? (
+                        latestCheckIn.goals.completed.map((goal, index) => (
+                          <div key={index} className="flex items-center gap-2 text-sm">
+                            <CheckCircle2 className="h-3 w-3 text-green-500" />
+                            {goal}
+                          </div>
+                        ))
+                      ) : (
+                        <div className="text-sm text-muted-foreground">完了した目標はありません</div>
+                      )}
+                    </div>
 
-                <div className="grid grid-cols-2 gap-4 text-center">
-                  {[
-                    { label: '生産性', value: latestCheckIn.metrics.productivity, color: 'text-blue-600' },
-                    { label: '満足度', value: latestCheckIn.metrics.satisfaction, color: 'text-green-600' }
-                  ].map((metric) => (
-                    <div key={metric.label} className="space-y-1">
-                      <div className="text-xs text-muted-foreground">{metric.label}</div>
-                      <div className={`text-lg font-bold ${metric.color}`}>
-                        {metric.value}/10
+                    <div className="grid grid-cols-2 gap-4 text-center">
+                      {[
+                        { label: '生産性', value: latestCheckIn.metrics.productivity, color: 'text-blue-600' },
+                        { label: '満足度', value: latestCheckIn.metrics.satisfaction, color: 'text-green-600' }
+                      ].map((metric) => (
+                        <div key={metric.label} className="space-y-1">
+                          <div className="text-xs text-muted-foreground">{metric.label}</div>
+                          <div className={`text-lg font-bold ${metric.color}`}>
+                            {metric.value}/10
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {latestCheckIn.aiSuggestions && latestCheckIn.aiSuggestions.length > 0 && (
+                      <div className="pt-2 border-t">
+                        <div className="text-sm font-medium mb-2">AI提案より</div>
+                        <div className="text-xs text-muted-foreground">
+                          {latestCheckIn.aiSuggestions[0]}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-
-                {latestCheckIn.aiSuggestions && (
-                  <div className="pt-2 border-t">
-                    <div className="text-sm font-medium mb-2">AI提案より</div>
-                    <div className="text-xs text-muted-foreground">
-                      {latestCheckIn.aiSuggestions[0]}
+                    )}
+                  </>
+                ) : (
+                  <div className="text-center py-4">
+                    <div className="text-sm text-muted-foreground">
+                      まだチェックインがありません
                     </div>
                   </div>
                 )}
@@ -397,27 +612,29 @@ export default function CheckInPage() {
                 <div className="space-y-2">
                   <div className="flex justify-between text-sm">
                     <span>チェックイン回数</span>
-                    <span className="font-medium">5/7</span>
+                    <span className="font-medium">{recentCheckIns.length}/7</span>
                   </div>
-                  <Progress value={71} className="h-2" />
+                  <Progress value={Math.round((recentCheckIns.length / 7) * 100)} className="h-2" />
                 </div>
 
                 <div className="space-y-2">
                   <div className="flex justify-between text-sm">
                     <span>目標達成率</span>
-                    <span className="font-medium">87%</span>
+                    <span className="font-medium">{Math.round(weeklyStats.goalAchievementRate || 0)}%</span>
                   </div>
-                  <Progress value={87} className="h-2" />
+                  <Progress value={weeklyStats.goalAchievementRate || 0} className="h-2" />
                 </div>
 
                 <div className="grid grid-cols-2 gap-4 pt-2 text-center">
                   <div className="space-y-1">
                     <div className="text-xs text-muted-foreground">平均満足度</div>
-                    <div className="text-lg font-bold text-green-600">8.2</div>
+                    <div className="text-lg font-bold text-green-600">
+                      {(weeklyStats.avgSatisfaction || 0).toFixed(1)}
+                    </div>
                   </div>
                   <div className="space-y-1">
                     <div className="text-xs text-muted-foreground">継続日数</div>
-                    <div className="text-lg font-bold text-blue-600">28</div>
+                    <div className="text-lg font-bold text-blue-600">{recentCheckIns.length}</div>
                   </div>
                 </div>
               </CardContent>
